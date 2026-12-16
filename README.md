@@ -271,11 +271,12 @@ On your own computer:
 - The news is not instant. The system looks a few times a day, so faster traders have usually acted first.
 - Free market data is 15 minutes late during the session. The volume check assumes trading is spread evenly through the day.
 - Paper orders fill at idealised prices. Real orders would cost more, especially at the open.
+- Exit prices are set from the price before the open, not from the fill. On 16 December APP filled 2.8% above that price, so its stop sits 6.6% below what was paid instead of 4%. TTC filled 3.4% below it, so its stop was hit within two minutes.
 - Some publishers block automated readers. If the link cannot be verified the trade is skipped, even if the story is good.
 - Two AI readings reduce labelling mistakes but do not remove them.
 
 **Running**
-- GitHub's timers are often late and may not fire at all. Up to the morning of 16 December they had not started a single run here: the backup timer or the operator started every one. Vercel's free timers can start at any minute of the hour, so they are used only for the `inbox` job.
+- GitHub's timers are often late and may not fire at all. Up to the morning of 16 December they had not started a single run here. That afternoon they began arriving up to 18 hours late, and one took the place of that night's `postclose` run. `premarket` and `postclose` now refuse to run outside their proper hours. Vercel's free timers can start at any minute of the hour, so they are used only for the `inbox` job.
 - The kill switch stops new buying. It does not sell what is already held.
 
 **Differences from the original brief**

@@ -6,6 +6,7 @@ import { sendAlerts } from "../lib/jobs/notify";
 import { handleInbox } from "../lib/jobs/inbox";
 import { premarket } from "../lib/jobs/premarket";
 import { intraday, postclose, preclose } from "../lib/jobs/session";
+import { wrongTime } from "../lib/jobs/schedule";
 import type { Job, RunState } from "../lib/jobs/state";
 import { getCalendar, getClock } from "../lib/tools/alpaca";
 import { nyDate } from "../lib/time";
@@ -21,7 +22,8 @@ if (!run) throw new Error(`unknown job "${job}"; available: ${Object.keys(JOBS).
 const force = process.argv.includes("--force");
 const clock = await getClock();
 const today = nyDate(clock.timestamp);
-if ((await getCalendar(today, today)).length === 0) {
+const [session] = await getCalendar(today, today);
+if (!session) {
   console.log(`${today} is not a trading day; nothing to do`);
   process.exit(0);
 }
@@ -30,7 +32,12 @@ if ((job === "intraday" || job === "preclose") && !clock.is_open && !c.DRY_RUN) 
   console.log(`the market is closed, so ${job} cannot trade. The next run will sell anything overdue`);
   process.exit(job === "preclose" ? 1 : 0); // a late preclose is a real miss, so show it as failed
 }
-const ny = new Date(clock.timestamp).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
+const ny = new Date(clock.timestamp).toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const early = force || c.DRY_RUN ? null : wrongTime(job, ny, session.close);
+if (early) {
+  console.log(`${job} did not run: ${early}. The run at the proper time is unaffected`);
+  process.exit(0);
+}
 // Split between the 11:00 and 13:00 New York runs, so a delayed start still counts as the right one.
 // The inbox check runs hourly by day, so its slot is the hour.
 const slot = job === "inbox" ? new Date(clock.timestamp).getUTCHours() : job === "intraday" && ny >= "12:45" ? 2 : 1;

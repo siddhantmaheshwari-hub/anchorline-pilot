@@ -22,3 +22,17 @@ export async function noteMissedRun(s: RunState, calendar: readonly string[]): P
     exists (select 1 from runs where not dry_run and status = 'success' and job = ${prev.job} and slot = ${prev.slot} and trade_date = ${prev.date}) as done`;
   if (r!.live_before && !r!.done) s.notes.push(`The ${prev.label} run on ${prev.date} did not complete. This run checked for anything it left undone.`);
 }
+
+/** Earliest New York time for the report: 17:30 IST in winter, well before the 19:03 start. */
+const PREMARKET_FROM = "07:00";
+
+/**
+ * Why this job must not run now, or null. GitHub can start a timer many hours late, on the next trading
+ * day. Without this check that run takes the new day's lock, so the real one is skipped: a report built on
+ * old news, or the final wrap-up email sent before the last day has traded. Times are New York HH:MM.
+ */
+export function wrongTime(job: Job, ny: string, close: string): string | null {
+  if (job === "premarket" && ny < PREMARKET_FROM) return `it is ${ny} in New York, too early for today's report. A late timer probably started this`;
+  if (job === "postclose" && ny < close) return `today's session has not closed yet (${ny} in New York, close ${close}). A late timer probably started this`;
+  return null;
+}
