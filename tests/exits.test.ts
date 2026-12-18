@@ -14,7 +14,11 @@ const broker = vi.hoisted(() => ({
 }));
 
 vi.mock("../lib/db", () => ({
-  sql: async (text: TemplateStringsArray) => (text.join("?").startsWith("select id, ticker, entry_at") ? broker.trades : []),
+  sql: async (text: TemplateStringsArray, ...values: unknown[]) => {
+    const q = text.join("?");
+    if (q.startsWith("update trades set take_profit")) broker.log.push(`save ${values.slice(0, 2).join(" ")}`);
+    return q.startsWith("select id, ticker, entry_at") ? broker.trades : [];
+  },
 }));
 vi.mock("../lib/tools/alpaca", () => {
   const order = (id: string, qty: number) => ({ id, client_order_id: id, status: "filled", qty, filled_qty: qty, filled_avg_price: 100, legs: [] });
@@ -33,23 +37,23 @@ vi.mock("../lib/tools/alpaca", () => {
       broker.log.push(`sell ${n} ${ticker}`);
       return order(`s-${ticker}`, n);
     },
-    protectPosition: async (o: { ticker: string; qty: number; stopLoss: number }) => {
+    protectPosition: async (o: { ticker: string; qty: number; takeProfit: number; stopLoss: number; clientOrderId: string }) => {
       if (broker.failProtect) throw new ApiError("t", 422, "rejected");
-      broker.log.push(`protect ${o.qty} ${o.ticker} at ${o.stopLoss}`);
+      broker.log.push(o.clientOrderId.includes("-fill-") ? `protect ${o.qty} ${o.ticker} at ${o.takeProfit}/${o.stopLoss}` : `protect ${o.qty} ${o.ticker} at ${o.stopLoss}`);
       return order("oco", o.qty);
     },
   };
 });
 
-const { cancelStrayBuys, exitDue, trimOversized } = await import("../lib/jobs/exits");
+const { anchorExitsToFill, anchoredExits, cancelStrayBuys, exitDue, trimOversized } = await import("../lib/jobs/exits");
 
 const CAL = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21"];
 const x = { calendar: CAL, pilotEnd: "2026-12-18", pollMs: 0 };
 const run = (today: string, dryRun = false) => ({ runId: "r", today, dryRun, actions: [], urgent: [], errors: [], notes: [] }) as unknown as RunState;
-const hold = (ticker: string, entry: string, qty = 50, price = 100) => {
+const hold = (ticker: string, entry: string, qty = 50, price = 100, paid: number | null = 100) => {
   broker.positions.push({ symbol: ticker, qty, current_price: price });
   broker.open.push({ id: `tp-${ticker}`, symbol: ticker, side: "sell" }, { id: `sl-${ticker}`, symbol: ticker, side: "sell" });
-  broker.trades.push({ id: broker.trades.length + 1, ticker, entry_at: `${entry}T15:00:00Z`, entry_date: entry, take_profit: "106", stop_loss: "96" });
+  broker.trades.push({ id: broker.trades.length + 1, ticker, entry_at: `${entry}T15:00:00Z`, entry_price: paid === null ? null : String(paid), entry_date: entry, take_profit: "106", stop_loss: "96" });
 };
 
 beforeEach(() => Object.assign(broker, { log: [], positions: [], open: [], trades: [], failSell: null, failProtect: false }));
@@ -135,4 +139,49 @@ it("cancels unfilled buys but never the stop-losses", async () => {
   broker.open.push({ id: "buy", symbol: "Z", side: "buy" });
   await cancelStrayBuys(run("2026-12-16"));
   expect(broker.log).toEqual(["cancel buy"]);
+});
+
+describe("exits measured from the price paid", () => {
+  it("works out the target and stop from the fill", () => {
+    expect(anchoredExits(454.54, D)).toEqual({ takeProfit: 481.81, stopLoss: 436.36 });
+  });
+  it("moves both exits when the open was above the price we decided on", async () => {
+    hold("UP", "2026-12-16", 18, 455, 104);
+    const s = run("2026-12-16");
+    await anchorExitsToFill(s, D, x);
+    expect(broker.log).toEqual(["cancel tp-UP", "cancel sl-UP", "protect 18 UP at 110.24/99.84", "save 110.24 99.84"]);
+    expect(s.actions).toEqual(["Moved UP's exits to a $110.24 target and $99.84 stop, measured from the $104.00 paid (were $106.00 and $96.00)."]);
+  });
+  it("leaves exits alone when the fill was close to the plan", async () => {
+    hold("SAME", "2026-12-16", 50, 100, 100.2);
+    await anchorExitsToFill(run("2026-12-16"), D, x);
+    expect(broker.log).toEqual([]);
+  });
+  it("skips a position whose fill price is not recorded yet", async () => {
+    hold("NEW", "2026-12-16", 50, 100, null);
+    await anchorExitsToFill(run("2026-12-16"), D, x);
+    expect(broker.log).toEqual([]);
+  });
+  it("sells when the price is already below the new stop", async () => {
+    hold("DOWN", "2026-12-16", 50, 99, 104);
+    const s = run("2026-12-16");
+    await anchorExitsToFill(s, D, x);
+    expect(broker.log).toEqual(["cancel tp-DOWN", "cancel sl-DOWN", "sell 50 DOWN"]);
+    expect(s.actions).toEqual(["Sold 50 DOWN: it is more than 4% below the $104.00 paid."]);
+  });
+  it("sells the whole position when the new exits are refused, and keeps the old figures", async () => {
+    hold("UP", "2026-12-16", 18, 105, 104);
+    broker.failProtect = true;
+    const s = run("2026-12-16");
+    await anchorExitsToFill(s, D, x);
+    expect(broker.log).toEqual(["cancel tp-UP", "cancel sl-UP", "sell 18 UP"]);
+    expect(s.notes).toEqual(["UP's exits could not be moved safely, so the whole position was sold."]);
+  });
+  it("only describes the change in a practice run", async () => {
+    hold("UP", "2026-12-16", 18, 105, 104);
+    const s = run("2026-12-16", true);
+    await anchorExitsToFill(s, D, x);
+    expect(broker.log).toEqual([]);
+    expect(s.actions[0]).toMatch(/^Would move UP's exits/);
+  });
 });

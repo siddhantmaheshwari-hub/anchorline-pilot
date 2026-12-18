@@ -1,7 +1,7 @@
 import { getConfig } from "../config";
 import { learn } from "../learning/learn";
 import { findTrades, loadContext, pilotCalendar, snapshot } from "./entries";
-import { cancelStrayBuys, exitDue, isFlat, trimOversized } from "./exits";
+import { anchorExitsToFill, cancelStrayBuys, exitDue, isFlat, trimOversized } from "./exits";
 import { handleInbox } from "./inbox";
 import { reconcile } from "./reconcile";
 import { noteMissedRun } from "./schedule";
@@ -18,6 +18,7 @@ export async function intraday(s: RunState): Promise<void> {
   const calendar = await pilotCalendar();
   await noteMissedRun(s, calendar);
   await exitDue(s, s.conditions, exitContext(calendar), { overdueOnly: true });
+  await anchorExitsToFill(s, s.conditions, exitContext(calendar));
   await trimOversized(s, s.conditions, exitContext(calendar));
   // Loaded after the sales, so sizing uses the cash and positions that resulted.
   await findTrades(s, await loadContext(s, s.slot === 1 ? "intraday1" : "intraday2"), { windowHours: 3, minMovePct: 0 });

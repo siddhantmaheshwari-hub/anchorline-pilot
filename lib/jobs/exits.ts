@@ -11,14 +11,15 @@ import type { RunState } from "./state";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const FINISHED = new Set(["filled", "canceled", "expired", "rejected"]);
 
-export interface HeldTrade { id: number; ticker: string; entryDate: string; takeProfit: number; stopLoss: number }
+export interface HeldTrade { id: number; ticker: string; entryDate: string; entryPrice: number | null; takeProfit: number; stopLoss: number }
 export interface ExitContext { calendar: readonly string[]; pilotEnd: string; pollMs?: number }
 
 async function heldTrades(): Promise<Map<string, HeldTrade>> {
-  const rows = await sql`select id, ticker, entry_at, to_char(entry_date, 'YYYY-MM-DD') as entry_date, take_profit, stop_loss from trades where status = 'open'`;
+  const rows = await sql`select id, ticker, entry_at, entry_price, to_char(entry_date, 'YYYY-MM-DD') as entry_date, take_profit, stop_loss from trades where status = 'open'`;
   return new Map(rows.map((r) => [r.ticker as string, { id: Number(r.id), ticker: r.ticker,
     // The real fill date, in case an order queued for one day filled on another.
-    entryDate: r.entry_at ? nyDate(r.entry_at) : r.entry_date, takeProfit: Number(r.take_profit), stopLoss: Number(r.stop_loss) }]));
+    entryDate: r.entry_at ? nyDate(r.entry_at) : r.entry_date, entryPrice: r.entry_price === null ? null : Number(r.entry_price),
+    takeProfit: Number(r.take_profit), stopLoss: Number(r.stop_loss) }]));
 }
 
 /** Cancels a ticker's open orders and waits until Alpaca releases the shares they reserve. */
@@ -33,7 +34,7 @@ async function releaseShares(ticker: string, pollMs: number): Promise<void> {
 }
 
 /** Sells a whole position. Returns false if it had already gone, e.g. the stop-loss filled first. */
-async function sellAll(ticker: string, trade: HeldTrade | undefined, reason: "time" | "pilot_end" | "manual", pollMs: number): Promise<boolean> {
+async function sellAll(ticker: string, trade: HeldTrade | undefined, reason: "time" | "pilot_end" | "manual" | "stop_loss", pollMs: number): Promise<boolean> {
   await releaseShares(ticker, pollMs);
   if (!(await getPositions()).some((p) => p.symbol === ticker)) return false;
   // Recorded first, so the reason survives if we stop between the sale and saving it.
@@ -77,6 +78,62 @@ export async function exitDue(s: RunState, c: Conditions, x: ExitContext, { over
   }
 }
 
+/** Places a target and stop on shares already held, after their old pair was cancelled. Throws if it cannot. */
+async function protect(trade: HeldTrade, qty: number, takeProfit: number, stopLoss: number, clientOrderId: string): Promise<void> {
+  const guard = await protectPosition({ ticker: trade.ticker, qty, takeProfit, stopLoss, clientOrderId });
+  await saveOrder(trade.id, trade.ticker, "take_profit", guard);
+  for (const leg of guard.legs ?? []) await saveOrder(trade.id, trade.ticker, "stop_loss", leg);
+}
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+/** The target and stop measured from the price actually paid. */
+export function anchoredExits(entryPrice: number, c: Pick<Conditions, "tp_pct" | "sl_pct">) {
+  return { takeProfit: cents(entryPrice * (1 + c.tp_pct / 100)), stopLoss: cents(entryPrice * (1 - c.sl_pct / 100)) };
+}
+/** Smaller differences are left alone: moving the orders costs a few seconds without a stop. */
+const MIN_SHIFT_PCT = 0.5;
+
+/**
+ * Orders placed before the open set their exits from the price before the open, but fill at the opening price.
+ * This moves each holding's target and stop to be measured from what was actually paid. If the price is
+ * already below the new stop, it sells. Market hours only.
+ */
+export async function anchorExitsToFill(s: RunState, c: Conditions, x: ExitContext): Promise<void> {
+  const trades = await heldTrades();
+  for (const p of await getPositions()) {
+    const trade = trades.get(p.symbol);
+    if (!trade?.entryPrice || !p.current_price) continue;
+    const want = anchoredExits(trade.entryPrice, c);
+    const shift = Math.max(Math.abs(want.stopLoss - trade.stopLoss), Math.abs(want.takeProfit - trade.takeProfit)) / trade.entryPrice * 100;
+    if (shift < MIN_SHIFT_PCT) continue;
+    const paid = `the $${trade.entryPrice.toFixed(2)} paid`;
+    const what = `${p.symbol}'s exits to a $${want.takeProfit.toFixed(2)} target and $${want.stopLoss.toFixed(2)} stop, measured from ${paid} (were $${trade.takeProfit.toFixed(2)} and $${trade.stopLoss.toFixed(2)})`;
+    const tooLow = p.current_price <= want.stopLoss;
+    if (s.dryRun) { s.actions.push(tooLow ? `Would sell ${p.qty} ${p.symbol}: it is more than ${c.sl_pct}% below ${paid}.` : `Would move ${what}.`); continue; }
+    const pollMs = x.pollMs ?? 1000;
+    try {
+      if (tooLow) {
+        if (await sellAll(p.symbol, trade, "stop_loss", pollMs)) s.actions.push(`Sold ${p.qty} ${p.symbol}: it is more than ${c.sl_pct}% below ${paid}.`);
+        continue;
+      }
+      await releaseShares(p.symbol, pollMs);
+      try {
+        await protect(trade, p.qty, want.takeProfit, want.stopLoss, `anc-oco-${s.runId}-fill-${p.symbol}`);
+      } catch (err) {
+        // The old stop is gone and the new one was refused. Unprotected shares are worse than no shares.
+        s.errors.push(`${p.symbol} exits: ${(err as Error).message}`);
+        await sellAll(p.symbol, trade, "manual", pollMs);
+        s.notes.push(`${p.symbol}'s exits could not be moved safely, so the whole position was sold.`);
+        continue;
+      }
+      await sql`update trades set take_profit = ${want.takeProfit}, stop_loss = ${want.stopLoss} where id = ${trade.id}`;
+      s.actions.push(`Moved ${what}.`);
+    } catch (err) {
+      fail(s, p.symbol, "could not have its exits moved or be sold", err);
+    }
+  }
+}
+
 async function trimOne(p: Position, qty: number, trade: HeldTrade, s: RunState, pollMs: number): Promise<void> {
   await releaseShares(p.symbol, pollMs);
   try {
@@ -88,9 +145,7 @@ async function trimOne(p: Position, qty: number, trade: HeldTrade, s: RunState, 
     }
     const left = (await getPositions()).find((x) => x.symbol === p.symbol);
     if (!left) return;
-    const guard = await protectPosition({ ticker: p.symbol, qty: left.qty, takeProfit: trade.takeProfit, stopLoss: trade.stopLoss, clientOrderId: `anc-oco-${s.runId}-${p.symbol}` });
-    await saveOrder(trade.id, p.symbol, "take_profit", guard);
-    for (const leg of guard.legs ?? []) await saveOrder(trade.id, p.symbol, "stop_loss", leg);
+    await protect(trade, left.qty, trade.takeProfit, trade.stopLoss, `anc-oco-${s.runId}-${p.symbol}`);
   } catch (err) {
     // The old stop-loss is gone and a new one could not be placed. Unprotected shares are worse than no shares.
     s.errors.push(`${p.symbol} trim: ${(err as Error).message}`);

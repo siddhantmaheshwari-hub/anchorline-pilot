@@ -271,7 +271,7 @@ On your own computer:
 - The news is not instant. The system looks a few times a day, so faster traders have usually acted first.
 - Free market data is 15 minutes late during the session. The volume check assumes trading is spread evenly through the day.
 - Paper orders fill at idealised prices. Real orders would cost more, especially at the open.
-- Exit prices are set from the price before the open, not from the fill. On 16 December APP filled 2.8% above that price, so its stop sits 6.6% below what was paid instead of 4%. TTC filled 3.4% below it, so its stop was hit within two minutes.
+- Orders placed before the open fill at the opening price, which can differ from the price the exits were set from. On 16 December APP filled 2.8% above it and TTC 3.4% below, so TTC's stop was hit within two minutes. Since 18 December each mid-session run moves the target and stop to be measured from the price actually paid (`anchorExitsToFill` in [lib/jobs/exits.ts](lib/jobs/exits.ts)). Until that run, which comes about 90 minutes after the open, the original exits apply.
 - Some publishers block automated readers. If the link cannot be verified the trade is skipped, even if the story is good.
 - Two AI readings reduce labelling mistakes but do not remove them.
 
