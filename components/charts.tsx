@@ -3,7 +3,7 @@ import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ReferenceLine
 import { pct, usd } from "../lib/dashboard/format";
 import { ist } from "../lib/time";
 
-const SEA = "#0078a3", MARKET = "#b7791f", MUTED = "#4d6074", GRID = "#e3e9ef", INK = "#14273a";
+const SEA = "#0078a3", MARKET = "#b7791f", MUTED = "#4f6072", GRID = "#e6ecf1", INK = "#0f2133";
 const axis = { stroke: GRID, tick: { fill: MUTED, fontSize: 12 }, tickLine: false } as const;
 const dayLabel = (t: number) => new Date(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
@@ -13,7 +13,7 @@ type Row = { at: number } & Record<string, number | null>;
 function Tip({ active, label, payload, series, format }: { active?: boolean; label?: number; payload?: { dataKey?: string | number; value?: number | null }[]; series: Series[]; format: (n: number) => string }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-md border border-line bg-surface px-3 py-2 text-sm shadow-md">
+    <div className="rounded-xl border border-line bg-surface/95 px-3.5 py-2.5 text-sm shadow-lg backdrop-blur">
       <p className="text-xs text-muted">{ist(new Date(label!))}</p>
       {series.map((s) => {
         const v = payload.find((x) => x.dataKey === s.key)?.value;
@@ -51,7 +51,7 @@ export function TimeLines({ rows, series, unit, label }: { rows: Row[]; series: 
       <div role="img" aria-label={label} className="h-64">
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 560, height: 208 }}>
           <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke={GRID} />
+            <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="2 4" />
             <XAxis {...axis} dataKey="at" type="number" scale="time" domain={["dataMin", "dataMax"]} ticks={days} tickFormatter={dayLabel} minTickGap={24} />
             <YAxis {...axis} axisLine={false} width={unit === "%" ? 52 : 64} domain={[ticks[0]!, ticks.at(-1)!]} ticks={ticks} interval={0} tickFormatter={(n: number) => (unit === "%" ? pct(n, 1) : usd(n, 0))} />
             {unit === "%" && <ReferenceLine y={0} stroke={MUTED} strokeWidth={1} />}
@@ -62,7 +62,7 @@ export function TimeLines({ rows, series, unit, label }: { rows: Row[]; series: 
         </ResponsiveContainer>
       </div>
       <details className="mt-3 text-sm">
-        <summary className="w-fit py-1 text-sea-deep">Show these numbers as a table</summary>
+        <summary className="w-fit py-1 font-medium text-sea-deep">Show these numbers as a table</summary>
         <div tabIndex={0} role="region" aria-label={`${label}, table`} className="mt-2 max-h-60 overflow-auto">
           <table className="w-full">
             <thead><tr className="border-b border-line text-left text-muted"><th className="py-1.5 pr-4 font-medium">Time</th>{series.map((s) => <th key={s.key} className="py-1.5 pl-4 text-right font-medium">{s.name}</th>)}</tr></thead>
@@ -87,12 +87,12 @@ export function CostChart({ days }: { days: { day: string; usd: number; calls: n
     <div role="img" aria-label={`AI cost per day: ${rows.map((r) => `${r.label} ${usd(r.usd)}`).join(", ")}`} className="h-52 max-w-xl">
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 560, height: 208 }}>
         <BarChart data={rows} margin={{ top: 20, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
-          <CartesianGrid vertical={false} stroke={GRID} />
+          <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="2 4" />
           <XAxis {...axis} dataKey="label" />
           <YAxis {...axis} axisLine={false} width={48} tickCount={4} tickFormatter={(n: number) => usd(n)} />
           <Tooltip cursor={{ fill: "rgb(0 120 163 / 0.06)" }} content={({ active, payload }) => {
             const d = active ? (payload?.[0]?.payload as (typeof rows)[number] | undefined) : undefined;
-            return d ? <div className="rounded-md border border-line bg-surface px-3 py-2 text-sm shadow-md"><strong>{usd(d.usd, 4)}</strong><p className="text-muted">{d.label}: {d.calls} AI calls, {d.tokens.toLocaleString("en-US")} tokens</p></div> : null;
+            return d ? <div className="rounded-xl border border-line bg-surface/95 px-3.5 py-2.5 text-sm shadow-lg backdrop-blur"><strong>{usd(d.usd, 4)}</strong><p className="text-muted">{d.label}: {d.calls} AI calls, {d.tokens.toLocaleString("en-US")} tokens</p></div> : null;
           }} />
           <Bar dataKey="usd" fill={SEA} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false}>
             <LabelList dataKey="usd" position="top" fill={INK} fontSize={12} formatter={(v: unknown) => usd(Number(v))} />

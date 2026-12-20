@@ -43,19 +43,19 @@ export function Trades({ trades }: { trades: ShownTrade[] }) {
   };
   return (
     <>
-      <div role="group" aria-label="Show trades" className="mb-4 flex gap-2">
+      <div role="group" aria-label="Show trades" className="mb-5 inline-flex gap-1 rounded-full bg-ground p-1 ring-1 ring-inset ring-line">
         {(["all", "open", "closed"] as const).map((k) => (
-          <button key={k} aria-pressed={show === k} onClick={() => setShow(k)} className={`min-h-9 rounded-md border px-3 text-sm font-medium ${show === k ? "border-sea bg-sea-wash text-sea-deep" : "border-line hover:border-muted"}`}>{k === "all" ? "All trades" : k === "open" ? "Open" : "Closed"}</button>
+          <button key={k} aria-pressed={show === k} onClick={() => setShow(k)} className={`min-h-9 rounded-full px-4 text-sm font-medium transition-colors ${show === k ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"}`}>{k === "all" ? "All trades" : k === "open" ? "Open" : "Closed"}</button>
         ))}
       </div>
       {rows.length === 0 && <p className="text-sm text-muted">No {show} trades.</p>}
       {rows.length > 0 && <div className="hidden md:block">
         <table className="w-full text-sm">
-          <thead className="border-b border-line text-muted"><tr>
+          <thead className="border-b border-line text-[12.5px] text-muted"><tr>
             {head("ticker", "Stock")}{head("entryAt", "Bought")}{head("positionPct", "Size", true)}<th scope="col" className="px-3 py-2 text-right font-medium">Price in, out</th>{head("result", "Result", true)}<th scope="col" className="px-3 py-2 text-left font-medium">News</th>{head("score", "Score", true)}
           </tr></thead>
           <tbody>{rows.map((t) => (
-            <tr key={t.id} className="border-b border-line/70 align-top hover:bg-ground">
+            <tr key={t.id} className="border-b border-line/70 align-top transition-colors last:border-0 hover:bg-ground/60">
               <td className="px-3 py-3"><button onClick={() => open(t)} className="link font-semibold">{t.ticker}</button><div className="text-xs text-muted">{STATUS[t.status]}</div></td>
               <td className="px-3 py-3">{t.entryAt ? ist(t.entryAt) : longDate(t.entryDate)}<div className="text-xs text-muted">{t.exitAt ? `Sold ${ist(t.exitAt)}` : `Sell by ${longDate(t.holdUntil)}`}</div></td>
               <td className="px-3 py-3 text-right">{t.positionPct.toFixed(1)}%<div className="text-xs text-muted">{t.qty} shares</div></td>
@@ -77,7 +77,7 @@ export function Trades({ trades }: { trades: ShownTrade[] }) {
           </li>
         ))}
       </ul>
-      <dialog ref={dialog} onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }} aria-labelledby="trade-title" className="ml-auto mr-0 h-dvh max-h-none w-full max-w-xl bg-surface text-ink">
+      <dialog ref={dialog} onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }} aria-labelledby="trade-title" className="ml-auto mr-0 h-dvh max-h-none w-full max-w-xl bg-surface text-ink shadow-2xl">
         {chosen && <Detail t={chosen} onClose={() => dialog.current?.close()} />}
       </dialog>
     </>
@@ -94,10 +94,10 @@ function Detail({ t, onClose }: { t: ShownTrade; onClose: () => void }) {
     <div className="p-5 sm:p-7">
       <div className="flex items-start justify-between gap-4">
         <div><h2 id="trade-title" className="text-2xl font-semibold tracking-tight">{t.ticker}</h2><p className="text-sm text-muted">{STATUS[t.status]}. Decided under rules version {t.version}.</p></div>
-        <button onClick={onClose} className="min-h-11 rounded-md border border-line px-4 text-sm font-medium hover:border-muted">Close</button>
+        <button onClick={onClose} className="min-h-11 rounded-full border border-line px-4 text-sm font-medium hover:border-muted">Close</button>
       </div>
       <p className="mt-5 leading-relaxed">{why}</p>
-      <div className="mt-5 rounded-md bg-ground p-4">
+      <div className="mt-5 rounded-xl bg-ground p-4 ring-1 ring-inset ring-line/70">
         <p className="font-medium">{t.headline}</p>
         <p className="mt-2"><a href={t.url} target="_blank" rel="noopener noreferrer" className="link break-words">Read it on {t.source}<span className="sr-only"> (opens in a new tab)</span></a></p>
         <p className="mt-1 text-xs text-muted">{t.linkVerifiedAt ? `Link checked ${ist(t.linkVerifiedAt)}` : "Link not checked"}</p>

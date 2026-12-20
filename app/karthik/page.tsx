@@ -3,7 +3,7 @@ import { CostChart, ReturnChart } from "../../components/charts";
 import { Table } from "../../components/Table";
 import { Tabs } from "../../components/Tabs";
 import { Trades } from "../../components/Trades";
-import { AsOf, BrokerNotice, Card, Checks, Empty, Stat, Tag, RulesNotice } from "../../components/ui";
+import { BrokerNotice, Card, Checks, Empty, Figures, Masthead, RulesNotice, Stat, Tag } from "../../components/ui";
 import { getPilot, TARGET_TRADES, type IdeaRow, type Pilot, type TrustRow } from "../../lib/dashboard/data";
 import { eventName, pct, signedUsd, tone, usd } from "../../lib/dashboard/format";
 import { gapText, ruleLines } from "../../lib/dashboard/words";
@@ -59,12 +59,8 @@ export default async function Karthik() {
 
   return (
     <>
-      <BrokerNotice p={p} /><RulesNotice change={p.latestChange} />
-      <h1 className="display text-4xl font-semibold">Investment head</h1>
-      <AsOf p={p} />
-      {p.killSwitch && <p role="status" className="mt-5 rounded-md bg-caution-wash px-4 py-3 text-sm font-medium text-caution">The emergency stop is on. No new stocks will be bought; current holdings are still sold on time.</p>}
-
-      <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-7 md:grid-cols-4">
+      <Masthead title="Investment head" p={p} />
+      <Figures>
         <Stat label="Portfolio value" value={usd(p.equity)} help={p.dayPnl === null ? "Last saved figure" : `${signedUsd(p.dayPnl)} since the last close`} />
         <Stat label="Total return" value={pct(p.totalReturnPct)} help="From $100,000.00" className={tone(p.totalReturnPct)} />
         <Stat label="Against the S&P 500" value={gapText(p)} help={`S&P 500 (SPY) ${pct(p.spyReturnPct)}`} className={p.spyReturnPct === null ? "text-ink" : tone(p.totalReturnPct - p.spyReturnPct)} />
@@ -73,9 +69,11 @@ export default async function Karthik() {
         <Stat label="Win rate" value={p.completed ? `${Math.round((p.wins / p.completed) * 100)}%` : "n/a"} help={p.completed ? `${p.wins} of ${p.completed} made money` : "No sales yet"} />
         <Stat label="Largest holding" value={top ? `${top.value.toFixed(1)}%` : "n/a"} help={`Limit ${p.rules.max_position_pct}%`} />
         <Stat label="AI cost today" value={usd(p.costTodayUsd)} help={`₹${(p.costTodayUsd * p.usdInr).toFixed(2)} at ₹${p.usdInr} to $1`} />
-      </dl>
+      </Figures>
+      {p.killSwitch && <p role="status" className="mt-6 rounded-xl bg-caution-wash px-4 py-3 text-sm font-medium text-caution">The emergency stop is on. No new stocks will be bought; current holdings are still sold on time.</p>}
+      <BrokerNotice p={p} /><RulesNotice change={p.latestChange} />
 
-      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
         <Card title="Return since the pilot began" note={`S&P 500 measured from the last close before ${new Date(p.pilotStart).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}. Both start at zero.`}><ReturnChart points={p.points} /></Card>
         <Card title="Inside the rules?" note="Measured from the broker's own figures. The black tick is the limit."><Checks checks={p.checks} /></Card>
       </div>

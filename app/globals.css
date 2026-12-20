@@ -3,15 +3,15 @@
 /* Every colour, size and radius on the site comes from here. */
 @theme {
   --font-sans: var(--font-inter), "Segoe UI", Arial, sans-serif;
-  --color-ground: #f1f5f8;
+  --color-ground: #f2f5f7;
   --color-surface: #ffffff;
-  --color-ink: #14273a;
-  --color-muted: #4d6074;
-  --color-line: #d7e0e8;
-  --color-hull: #0f2c40;
+  --color-ink: #0f2133;
+  --color-muted: #4f6072;
+  --color-line: #dfe6ec;
+  --color-hull: #0b2638;
   --color-sea: #0078a3;
   --color-sea-deep: #07506e;
-  --color-sea-wash: #e4f1f7;
+  --color-sea-wash: #e6f2f8;
   /* On the dark field only. */
   --color-sea-light: #5fc0e4;
   --color-gain-light: #7fdcaa;
@@ -21,32 +21,46 @@
   --color-loss: #b42a2a;
   --color-loss-wash: #fdecec;
   --color-caution: #744a00;
-  --color-caution-wash: #fff3d9;
-  --radius-card: 10px;
+  --color-caution-wash: #fff4dc;
+  --radius-card: 14px;
 }
 
 @layer base {
-  html { font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
-  body { background: var(--color-ground); color: var(--color-ink); line-height: 1.5; }
+  html { font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+  body { background: var(--color-ground); color: var(--color-ink); line-height: 1.5; font-feature-settings: "cv11", "ss01"; }
   h1, h2, h3 { text-wrap: balance; }
   a, button, select, summary, [tabindex] { outline-offset: 3px; }
   :focus-visible { outline: 2px solid var(--color-sea); border-radius: 4px; }
   .on-hull :focus-visible { outline-color: #ffffff; }
   button, select, summary { cursor: pointer; }
-  dialog::backdrop { background: rgb(15 44 64 / 0.45); }
+  dialog::backdrop { background: rgb(11 38 56 / 0.5); backdrop-filter: blur(2px); }
 }
 
 @layer components {
   /* Inter's own display cut, for the large sizes. */
-  .display { font-variation-settings: "opsz" 32; letter-spacing: -0.028em; line-height: 1.02; font-variant-numeric: normal; }
+  .display { font-variation-settings: "opsz" 32; letter-spacing: -0.032em; line-height: 1.02; font-variant-numeric: normal; }
+  /* Large figures keep their digits aligned but tighten like display type. */
+  .figure { font-variation-settings: "opsz" 32; letter-spacing: -0.024em; font-weight: 600; }
   .link { color: var(--color-sea-deep); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
   .link:hover { text-decoration-thickness: 2px; }
-  .card { background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line); }
+  /* Two soft shadows: one close for the edge, one wide for the lift. */
+  .card {
+    background: var(--color-surface); border-radius: var(--radius-card); border: 1px solid var(--color-line);
+    box-shadow: 0 1px 2px rgb(11 38 56 / 0.04), 0 12px 32px -18px rgb(11 38 56 / 0.18);
+  }
+  /* The dark field behind a page's title, running edge to edge under the header. */
+  .masthead { position: relative; isolation: isolate; color: #fff; }
+  .masthead::before {
+    content: ""; position: absolute; z-index: -1; top: -1px; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%);
+    background: radial-gradient(120% 140% at 85% 0%, rgb(0 120 163 / 0.22), transparent 55%), var(--color-hull);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  dialog[open] { animation: rise 160ms ease-out; }
+  dialog[open] { animation: rise 180ms cubic-bezier(0.2, 0.7, 0.2, 1); }
   .week-line { animation: run-out 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: left; }
+  .lift { transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out; }
+  .lift:hover { transform: translateY(-2px); box-shadow: 0 1px 2px rgb(11 38 56 / 0.05), 0 20px 40px -20px rgb(11 38 56 / 0.28); }
   @keyframes run-out { from { transform: scaleX(0); } }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 }
