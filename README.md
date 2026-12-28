@@ -84,6 +84,8 @@ Monday to Friday, in India time. Jobs that fall after midnight belong to the US 
 
 Whichever timer fires first does the work. A lock in the database (one run per job, slot and day) makes the second one exit.
 
+After `PILOT_END`, once everything is sold and the wrap-up has been sent, the timers still fire but only `inbox` does any work. The dashboard's S&P 500 comparison stops at the last day too.
+
 ## Pilot rules, and the code that enforces each one
 
 | Rule | Enforced in |

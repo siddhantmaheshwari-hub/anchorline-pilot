@@ -63,7 +63,7 @@ async function load(): Promise<Pilot> {
     sql`select id, created_at, direction, from_addr, to_addr, subject, classification, action_taken, status from emails
         where classification in ('condition_change','question','instruction_outside_rules','unauthorized','other','daily_report','wrap_up','reply','manual_action') order by id desc limit 100`,
     sql`select r.id, r.job, r.slot, r.status, r.dry_run, r.forced, r.started_at, r.finished_at, r.state_json->'notes' as notes, coalesce(sum(l.cost_usd), 0)::float as cost
-        from runs r left join llm_calls l on l.run_id = r.id group by r.id order by r.started_at desc limit 80`,
+        from runs r left join llm_calls l on l.run_id = r.id where r.job <> 'inbox' or r.started_at > now() - interval '3 days' group by r.id order by r.started_at desc limit 80`,
     sql`select source as key, alpha, beta from source_trust where alpha + beta > 4`,
     sql`select event_type as key, alpha, beta from event_type_trust where alpha + beta > 4`,
     sql`select created_at, why from trust_history order by id desc limit 40`,
@@ -88,7 +88,9 @@ async function load(): Promise<Pilot> {
   const cash = account?.cash ?? Number(lastSnap?.cash ?? START);
   const held = positions ?? [];
   const spyBase = spyBars.filter((b) => b.t.slice(0, 10) < c.PILOT_START).at(-1)?.c ?? null;
-  const spyPrice = spyNow ?? spyBars.at(-1)?.c ?? null;
+  // After the last day the comparison is frozen: the market moving on says nothing about the pilot.
+  const over = nyDate(now) > c.PILOT_END;
+  const spyPrice = over ? spyBars.filter((b) => b.t.slice(0, 10) <= c.PILOT_END).at(-1)?.c ?? null : spyNow ?? spyBars.at(-1)?.c ?? null;
   const spyReturn = (p: number | null) => (spyBase && p ? (p / spyBase - 1) * 100 : null);
 
   const trust = (t: unknown) => { const x = t as { alpha?: number; beta?: number } | undefined; return x?.alpha && x.beta ? x.alpha / (x.alpha + x.beta) : 0.5; };
@@ -111,8 +113,8 @@ async function load(): Promise<Pilot> {
   const today = nyDate(now);
 
   const points: Point[] = [{ at: Date.parse(`${c.PILOT_START}T14:30:00Z`), pilot: 0, spy: 0 }];
-  for (const s of snaps) points.push({ at: new Date(s.taken_at).getTime(), pilot: (s.equity / START - 1) * 100, spy: spyReturn(s.spy) });
-  if (account) points.push({ at: now.getTime(), pilot: (equity / START - 1) * 100, spy: spyReturn(spyPrice) });
+  for (const s of snaps) if (nyDate(s.taken_at) <= c.PILOT_END) points.push({ at: new Date(s.taken_at).getTime(), pilot: (s.equity / START - 1) * 100, spy: spyReturn(s.spy) });
+  if (account) points.push({ at: over ? Date.parse(`${c.PILOT_END}T22:00:00Z`) : now.getTime(), pilot: (equity / START - 1) * 100, spy: spyReturn(spyPrice) });
 
   const tokens = new Map(cost.map((d) => [d.day as string, d]));
   return {
@@ -125,7 +127,7 @@ async function load(): Promise<Pilot> {
       const head = c.AUTHORIZED_SENDERS.includes(String(other).toLowerCase()) || other === c.REPORT_TO;
       return { id: Number(e.id), at: iso(e.created_at)!, incoming: e.direction === "in", who: head ? "Investment head" : maskAddress(other), subject: e.subject, kind: KIND[e.classification] ?? "General", action: e.action_taken, status: e.status };
     }),
-    runs: runRows, health: lastDue(runRows, now, liveSince, calendar), next: nextRun(now, calendar, c.PILOT_END),
+    runs: runRows, health: lastDue(runRows, now, liveSince, calendar.filter((d) => d <= c.PILOT_END)), next: nextRun(now, calendar, c.PILOT_END),
     sources: trustRows(sources), events: trustRows(events), trustLog: log.map((l) => ({ at: iso(l.created_at)!, why: l.why })),
     costDays: cost.map((d) => ({ day: d.day, usd: d.usd, calls: d.calls, tokens: d.tokens })), costTotalUsd: cost.reduce((n, d) => n + d.usd, 0), costTodayUsd: tokens.get(istDay(now))?.usd ?? 0, usdInr: c.USD_INR,
     killSwitch: settings.find((s) => s.key === "kill_switch")?.value !== false,

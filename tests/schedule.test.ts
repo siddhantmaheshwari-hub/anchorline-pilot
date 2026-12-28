@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { wrongTime } from "../lib/jobs/schedule";
+import { pilotFinished, wrongTime } from "../lib/jobs/schedule";
+
+describe("pilotFinished", () => {
+  const x = { today: "2026-12-21", pilotEnd: "2026-12-18", empty: true, wrapUpSent: true };
+  const trading = ["premarket", "intraday", "preclose", "postclose"] as const;
+  it("stops every trading and report job once the pilot is over", () => {
+    for (const job of trading) expect(pilotFinished({ ...x, job })).toBe(true);
+  });
+  it("runs everything up to and including the last day", () => {
+    for (const job of trading) expect(pilotFinished({ ...x, job, today: "2026-12-18" })).toBe(false);
+  });
+  it("keeps answering emails", () => expect(pilotFinished({ ...x, job: "inbox" })).toBe(false));
+  it("still sells a leftover holding", () => {
+    for (const job of trading) expect(pilotFinished({ ...x, job, empty: false })).toBe(false);
+  });
+  it("still sends a wrap-up that never went out, and no other report", () => {
+    expect(pilotFinished({ ...x, job: "postclose", wrapUpSent: false })).toBe(false);
+    expect(pilotFinished({ ...x, job: "premarket", wrapUpSent: false })).toBe(true);
+  });
+});
 
 describe("wrongTime", () => {
   it("lets the normal and backup timers through", () => {

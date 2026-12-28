@@ -6,9 +6,9 @@ import { sendAlerts } from "../lib/jobs/notify";
 import { handleInbox } from "../lib/jobs/inbox";
 import { premarket } from "../lib/jobs/premarket";
 import { intraday, postclose, preclose } from "../lib/jobs/session";
-import { wrongTime } from "../lib/jobs/schedule";
+import { pilotFinished, wrongTime } from "../lib/jobs/schedule";
 import type { Job, RunState } from "../lib/jobs/state";
-import { getCalendar, getClock } from "../lib/tools/alpaca";
+import { getCalendar, getClock, getOrders, getPositions } from "../lib/tools/alpaca";
 import { nyDate } from "../lib/time";
 
 /** Usage: pnpm job <job> [--force]. --force ignores the once-a-day lock; order ids still prevent duplicates. */
@@ -26,6 +26,14 @@ const [session] = await getCalendar(today, today);
 if (!session) {
   console.log(`${today} is not a trading day; nothing to do`);
   process.exit(0);
+}
+if (today > c.PILOT_END && job !== "inbox" && !force && !c.DRY_RUN) {
+  const [positions, orders, [mail]] = await Promise.all([getPositions(), getOrders("open"),
+    sql`select exists (select 1 from emails where classification = 'wrap_up' and status = 'sent') as sent`]);
+  if (pilotFinished({ job, today, pilotEnd: c.PILOT_END, empty: positions.length + orders.length === 0, wrapUpSent: mail!.sent })) {
+    console.log(`the pilot ended on ${c.PILOT_END} and everything is sold, so ${job} has nothing to do`);
+    process.exit(0);
+  }
 }
 // Outside the session a sale would only queue for the next morning. A practice run may still rehearse it.
 if ((job === "intraday" || job === "preclose") && !clock.is_open && !c.DRY_RUN) {

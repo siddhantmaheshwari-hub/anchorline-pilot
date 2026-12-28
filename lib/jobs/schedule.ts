@@ -23,6 +23,16 @@ export async function noteMissedRun(s: RunState, calendar: readonly string[]): P
   if (r!.live_before && !r!.done) s.notes.push(`The ${prev.label} run on ${prev.date} did not complete. This run checked for anything it left undone.`);
 }
 
+/**
+ * True once this job has nothing left to do: the last day has passed and the account is empty. The timers keep
+ * firing after that, and each one would send another report or wrap-up. Email replies carry on, a leftover
+ * holding is still sold, and a wrap-up that never went out is still sent.
+ */
+export function pilotFinished(x: { job: Job; today: string; pilotEnd: string; empty: boolean; wrapUpSent: boolean }): boolean {
+  if (x.job === "inbox" || x.today <= x.pilotEnd || !x.empty) return false;
+  return x.job !== "postclose" || x.wrapUpSent;
+}
+
 /** Earliest New York time for the report: 17:30 IST in winter, well before the 19:03 start. */
 const PREMARKET_FROM = "07:00";
 
